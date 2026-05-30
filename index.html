@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Custom Interactive Map</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Roboto', Arial, sans-serif;
+        }
+
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0b0b;
+        }
+
+        .search-container {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            z-index: 1100;
+            display: flex;
+            flex-direction: column;
+            width: 392px;
+        }
+
+        .search-panel {
+            background: white;
+            padding: 0 12px 0 16px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2), 0 -1px 0px rgba(0,0,0,0.02);
+            height: 48px;
+            display: flex;
+            align-items: center;
+        }
+
+        .search-icon-left {
+            display: flex;
+            align-items: center;
+            margin-right: 12px;
+        }
+
+        .search-input {
+            font-size: 15px;
+            color: #202124;
+            flex-grow: 1;
+            border: none;
+            outline: none;
+            height: 100%;
+        }
+
+        .search-input::placeholder {
+            color: #757575;
+        }
+
+        .search-clear-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 50%;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            margin-right: 4px;
+        }
+
+        .search-clear-btn:hover {
+            background: #f1f3f4;
+        }
+
+        .search-divider {
+            width: 1px;
+            height: 28px;
+            background-color: #dadce0;
+            margin-right: 4px;
+        }
+
+        .ruler-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .ruler-btn:hover {
+            background: #f1f3f4;
+        }
+
+        .ruler-btn.active {
+            background: #e8f0fe;
+        }
+
+        .ruler-btn.active svg {
+            fill: #1a73e8;
+        }
+
+        .search-results {
+            background: white;
+            margin-top: 4px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            max-height: 250px;
+            overflow-y: auto;
+            display: none;
+            position: relative;
+            z-index: 1200;
+        }
+
+        .search-result-item {
+            padding: 12px 16px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 14px;
+            color: #202124;
+        }
+
+        .search-result-item:hover {
+            background-color: #f1f3f4;
+        }
+
+        .search-result-item .coords-sub {
+            font-size: 12px;
+            color: #70757a;
+            margin-left: auto;
+            font-family: monospace;
+        }
+
+        .layer-selector {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000;
+            width: 60px;
+            height: 60px;
+            border-radius: 8px;
+            border: 2px solid white;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+            cursor: pointer;
+            overflow: hidden;
+            background-size: cover;
+            background-position: center;
+            transition: transform 0.2s;
+        }
+
+        .layer-selector:hover {
+            transform: scale(1.05);
+        }
+
+        .layer-selector .label {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(0,0,0,0.6);
+            color: white;
+            font-size: 10px;
+            text-align: center;
+            padding: 2px 0;
+        }
+
+        .ruler-info {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            background: #202124;
+            color: #fff;
+            padding: 10px 20px;
+            border-radius: 24px;
+            font-size: 14px;
+            font-weight: 400;
+            display: none;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.1);
+            align-items: center;
+            gap: 8px;
+            letter-spacing: 0.2px;
+        }
+
+        .leaflet-popup-content-wrapper {
+            border-radius: 8px;
+            padding: 6px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+
+        .popup-menu {
+            min-width: 200px;
+        }
+
+        .popup-menu h3 {
+            font-size: 15px;
+            margin-bottom: 4px;
+            color: #202124;
+        }
+
+        .popup-coords {
+            font-size: 12px;
+            color: #70757a;
+            margin-bottom: 12px;
+            font-family: monospace;
+        }
+
+        .popup-input {
+            width: 100%;
+            padding: 6px 8px;
+            margin-bottom: 8px;
+            border: 1px solid #dadce0;
+            border-radius: 4px;
+            outline: none;
+            font-size: 13px;
+        }
+
+        .popup-input:focus {
+            border-color: #1a73e8;
+        }
+
+        .popup-buttons {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+        }
+
+        .btn {
+            padding: 6px 12px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .btn-primary { background: #1a73e8; color: white; }
+        .btn-primary:hover { background: #1557b0; }
+        .btn-danger { background: #d93025; color: white; }
+        .btn-danger:hover { background: #b31412; }
+        .btn-secondary { background: #f1f3f4; color: #3c4043; }
+        .btn-secondary:hover { background: #e8eaed; }
+
+        .leaflet-control-zoom {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            margin: 0 !important;
+            border: none !important;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.3) !important;
+        }
+        .leaflet-control-zoom a {
+            border-radius: 4px !important;
+            background-color: white !important;
+            color: #3c4043 !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="search-container">
+        <div class="search-panel">
+            <div class="search-icon-left">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#5f6368">
+                    <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6c-2.44 0-4.5-2.06-4.5-4.5S7.06 5 9.5 5 14 7.06 14 9.5 11.94 14 9.5 14z"/>
+                </svg>
+            </div>
+            <input type="text" class="search-input" id="searchInput" placeholder="Поиск на Shpako Картах" autocomplete="off">
+            <button class="search-clear-btn" id="searchClearBtn" title="Очистить">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#5f6368">
+                    <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+                </svg>
+            </button>
+            <div class="search-divider"></div>
+            <button class="ruler-btn" id="rulerToggle" title="Измерить расстояние">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#5f6368">
+                    <path d="M19.05 4.95c-2.42-2.42-6.42-2.42-8.84 0L3.83 11.33c-.78.78-.78 2.05 0 2.83l6.38 6.38c.78.78 2.05.78 2.83 0l6.38-6.38c.78-.79.78-2.05 0-2.84l-2.37-2.37 1.41-1.41 1.42 1.42 1.41-1.42-1.42-1.41 1.42-1.42-1.41-1.41zm-7.78 13.44l-4.95-4.95 1.41-1.41 1.41 1.41 1.42-1.41-1.42-1.42 1.42-1.41 1.41 1.41 1.42-1.41-4.95-4.95 6.36-6.36c1.64 1.64 1.64 4.29 0 5.93l-1.41 1.41 1.41 1.42-1.41 1.41-1.42-1.41-1.41 1.41 1.42 1.42-1.42 1.41 1.41 1.41-1.41 1.42 6.36 6.36-6.36 6.36z"/>
+                </svg>
+            </button>
+        </div>
+        <div class="search-results" id="searchResults"></div>
+    </div>
+
+    <div class="layer-selector" id="layerBtn" style="background-image: url('2.png');">
+        <div class="label" id="layerLabel">Схема</div>
+    </div>
+
+    <div class="ruler-info" id="rulerInfo">Расстояние: 0 м | Время езды: ~0 сек</div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const width = 4096; 
+        const height = 4096;
+        const bounds = [[0, 0], [height, width]];
+
+        const map = L.map('map', {
+            crs: L.CRS.Simple,
+            minZoom: -1.5,  
+            maxZoom: 2, 
+            zoomControl: false,
+            maxBounds: bounds,
+            maxBoundsViscosity: 1.0 
+        });
+
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+        const satelliteLayer = L.imageOverlay('1.png', bounds);
+        const schemeLayer = L.imageOverlay('2.png', bounds);
+
+        satelliteLayer.addTo(map);
+        map.fitBounds(bounds);
+
+        let currentLayer = 'satellite';
+        const layerBtn = document.getElementById('layerBtn');
+        const layerLabel = document.getElementById('layerLabel');
+
+        layerBtn.addEventListener('click', () => {
+            if (currentLayer === 'satellite') {
+                map.removeLayer(satelliteLayer);
+                schemeLayer.addTo(map);
+                currentLayer = 'scheme';
+                layerLabel.innerText = 'Спутник';
+                layerBtn.style.backgroundImage = "url('1.png')";
+            } else {
+                map.removeLayer(schemeLayer);
+                satelliteLayer.addTo(map);
+                currentLayer = 'satellite';
+                layerLabel.innerText = 'Схема';
+                layerBtn.style.backgroundImage = "url('2.png')";
+            }
+        });
+
+        let savedMarkers = JSON.parse(localStorage.getItem('map_markers')) || [];
+        let activeLeafletMarkers = {};
+
+        savedMarkers.forEach(m => {
+            createRealMarker(m.id, L.latLng(m.lat, m.lng), m.name);
+        });
+
+        map.on('dblclick', (e) => {
+            if (rulerMode) return; 
+
+            const lat = e.latlng.lat.toFixed(1);
+            const lng = e.latlng.lng.toFixed(1);
+
+            const tempPopup = L.popup()
+                .setLatLng(e.latlng)
+                .setContent(`
+                    <div class="popup-menu">
+                        <h3>Новое место</h3>
+                        <div class="popup-coords">X: ${lng}, Y: ${lat}</div>
+                        <input type="text" id="markerNameInput" class="popup-input" placeholder="Название места" autofocus>
+                        <div class="popup-buttons">
+                            <button class="btn btn-primary" onclick="saveNewMarker(${e.latlng.lat}, ${e.latlng.lng})">Добавить место</button>
+                        </div>
+                    </div>
+                `)
+                .openOn(map);
+        });
+
+        window.saveNewMarker = function(lat, lng) {
+            const nameInput = document.getElementById('markerNameInput');
+            const name = nameInput.value.trim() || "Без названия";
+            const id = Date.now();
+
+            savedMarkers.push({ id, lat, lng, name });
+            localStorage.setItem('map_markers', JSON.stringify(savedMarkers));
+
+            createRealMarker(id, L.latLng(lat, lng), name);
+            map.closePopup();
+        };
+
+        function createRealMarker(id, latlng, name) {
+            const marker = L.marker(latlng, { draggable: false }).addTo(map);
+            activeLeafletMarkers[id] = marker;
+            
+            const updatePopup = () => {
+                const lat = latlng.lat.toFixed(1);
+                const lng = latlng.lng.toFixed(1);
+                marker.bindPopup(`
+                    <div class="popup-menu">
+                        <h3 id="title-${id}">${name}</h3>
+                        <div class="popup-coords">X: ${lng}, Y: ${lat}</div>
+                        <div class="popup-buttons">
+                            <button class="btn btn-secondary" onclick="editMarkerMenu(${id}, ${lat}, ${lng})">Переименовать</button>
+                            <button class="btn btn-danger" onclick="deleteMarker(${id})">Удалить</button>
+                        </div>
+                    </div>
+                `).openPopup();
+            };
+
+            marker.on('click', updatePopup);
+        }
+
+        window.editMarkerMenu = function(id, lat, lng) {
+            const markerData = savedMarkers.find(m => m.id === id);
+            const popup = map._focusedPopup;
+            
+            popup.setContent(`
+                <div class="popup-menu">
+                    <h3>Переименовать</h3>
+                    <input type="text" id="editNameInput" class="popup-input" value="${markerData.name}" autofocus>
+                    <div class="popup-buttons">
+                        <button class="btn btn-primary" onclick="saveMarkerName(${id})">Сохранить</button>
+                    </div>
+                </div>
+            `);
+        };
+
+        window.saveMarkerName = function(id) {
+            const input = document.getElementById('editNameInput');
+            const newName = input.value.trim() || "Без названия";
+            
+            savedMarkers = savedMarkers.map(m => m.id === id ? { ...m, name: newName } : m);
+            localStorage.setItem('map_markers', JSON.stringify(savedMarkers));
+
+            map.closePopup();
+            clearAllMarkersFromMap();
+            savedMarkers.forEach(m => createRealMarker(m.id, L.latLng(m.lat, m.lng), m.name));
+        };
+
+        window.deleteMarker = function(id) {
+            savedMarkers = savedMarkers.filter(m => m.id !== id);
+            localStorage.setItem('map_markers', JSON.stringify(savedMarkers));
+            
+            map.closePopup();
+            clearAllMarkersFromMap();
+            savedMarkers.forEach(m => createRealMarker(m.id, L.latLng(m.lat, m.lng), m.name));
+        };
+
+        function clearAllMarkersFromMap() {
+            Object.keys(activeLeafletMarkers).forEach(id => {
+                map.removeLayer(activeLeafletMarkers[id]);
+            });
+            activeLeafletMarkers = {};
+        }
+
+        const searchInput = document.getElementById('searchInput');
+        const searchClearBtn = document.getElementById('searchClearBtn');
+        const searchResults = document.getElementById('searchResults');
+
+        searchInput.addEventListener('input', () => {
+            const query = searchInput.value.trim().toLowerCase();
+            
+            if (query.length > 0) {
+                searchClearBtn.style.display = 'flex';
+            } else {
+                searchClearBtn.style.display = 'none';
+                searchResults.style.display = 'none';
+                return;
+            }
+
+            searchResults.innerHTML = '';
+            let matches = [];
+
+            const coordRegex = /^([\d.]+)[,\s]+([\d.]+)$/;
+            const coordMatch = query.match(coordRegex);
+
+            if (coordMatch) {
+                const searchLng = parseFloat(coordMatch[1]);
+                const searchLat = parseFloat(coordMatch[2]);
+                if (searchLng <= width && searchLat <= height) {
+                    matches.push({
+                        type: 'coord',
+                        name: `Перейти к координатам`,
+                        lat: searchLat,
+                        lng: searchLng
+                    });
+                }
+            }
+
+            savedMarkers.forEach(m => {
+                if (m.name.toLowerCase().includes(query)) {
+                    matches.push({
+                        type: 'marker',
+                        id: m.id,
+                        name: m.name,
+                        lat: m.lat,
+                        lng: m.lng
+                    });
+                }
+            });
+
+            if (matches.length > 0) {
+                matches.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'search-result-item';
+                    
+                    const icon = item.type === 'coord' ? 
+                        `<svg width="18" height="18" viewBox="0 0 24 24" fill="#1a73e8"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>` :
+                        `<svg width="18" height="18" viewBox="0 0 24 24" fill="#70757a"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>`;
+
+                    div.innerHTML = `
+                        ${icon}
+                        <span>${item.name}</span>
+                        <span class="coords-sub">X: ${item.lng.toFixed(1)}, Y: ${item.lat.toFixed(1)}</span>
+                    `;
+
+                    div.addEventListener('click', () => {
+                        const targetLatLng = L.latLng(item.lat, item.lng);
+                        map.setView(targetLatLng, 1.5);
+                        
+                        if (item.type === 'marker' && activeLeafletMarkers[item.id]) {
+                            activeLeafletMarkers[item.id].fire('click');
+                        } else if (item.type === 'coord') {
+                            L.popup()
+                                .setLatLng(targetLatLng)
+                                .setContent(`
+                                    <div class="popup-menu">
+                                        <h3>Точка по координатам</h3>
+                                        <div class="popup-coords">X: ${item.lng.toFixed(1)}, Y: ${item.lat.toFixed(1)}</div>
+                                        <input type="text" id="markerNameInput" class="popup-input" placeholder="Название места" autofocus>
+                                        <div class="popup-buttons">
+                                            <button class="btn btn-primary" onclick="saveNewMarker(${item.lat}, ${item.lng})">Добавить место</button>
+                                        </div>
+                                    </div>
+                                `)
+                                .openOn(map);
+                        }
+                        searchResults.style.display = 'none';
+                    });
+                    searchResults.appendChild(div);
+                });
+                searchResults.style.display = 'block';
+            } else {
+                searchResults.style.display = 'none';
+            }
+        });
+
+        searchClearBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            searchClearBtn.style.display = 'none';
+            searchResults.style.display = 'none';
+            searchInput.focus();
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.search-container')) {
+                searchResults.style.display = 'none';
+            }
+        });
+
+        let rulerMode = false;
+        let rulerPoints = [];
+        let rulerLines = L.polyline([], { color: '#1a73e8', weight: 4, dashArray: '5, 10' }).addTo(map);
+        const rulerToggle = document.getElementById('rulerToggle');
+        const rulerInfo = document.getElementById('rulerInfo');
+
+        const METERS_PER_PIXEL = 2.05; 
+        const DRIVING_SPEED_MPS = 26.5; 
+
+        rulerToggle.addEventListener('click', () => {
+            rulerMode = !rulerMode;
+            rulerToggle.classList.toggle('active', rulerMode);
+            
+            if (rulerMode) {
+                map.doubleClickZoom.disable();
+                rulerInfo.style.display = 'flex';
+                updateRuler();
+            } else {
+                map.doubleClickZoom.enable();
+                rulerInfo.style.display = 'none';
+                clearRuler();
+            }
+        });
+
+        map.on('click', (e) => {
+            if (!rulerMode) return;
+
+            const marker = L.circleMarker(e.latlng, {
+                radius: 6,
+                color: '#1a73e8',
+                fillColor: '#fff',
+                fillOpacity: 1,
+                weight: 3,
+                rulerPoint: true,
+                draggable: true
+            }).addTo(map);
+
+            let isDragging = false;
+            marker.on('mousedown', () => {
+                isDragging = true;
+                map.dragging.disable();
+            });
+
+            map.on('mousemove', (moveEvent) => {
+                if (!isDragging) return;
+                marker.setLatLng(moveEvent.latlng);
+                updateRuler();
+            });
+
+            map.on('mouseup', () => {
+                if (isDragging) {
+                    isDragging = false;
+                    map.dragging.enable();
+                }
+            });
+
+            rulerPoints.push(marker);
+            updateRuler();
+        });
+
+        function updateRuler() {
+            const latlngs = rulerPoints.map(p => p.getLatLng());
+            rulerLines.setLatLngs(latlngs);
+
+            let totalPixels = 0;
+            for (let i = 0; i < latlngs.length - 1; i++) {
+                const p1 = latlngs[i];
+                const p2 = latlngs[i+1];
+                const dx = p2.lng - p1.lng;
+                const dy = p2.lat - p1.lat;
+                totalPixels += Math.sqrt(dx * dx + dy * dy);
+            }
+
+            const totalMeters = totalPixels * METERS_PER_PIXEL;
+
+            if (rulerPoints.length >= 2) {
+                const totalSeconds = totalMeters / DRIVING_SPEED_MPS;
+                const minutes = Math.floor(totalSeconds / 60);
+                const seconds = Math.round(totalSeconds % 60);
+                
+                let distanceStr = `${Math.round(totalMeters)} м`;
+                if (totalMeters >= 1000) {
+                    distanceStr = `${(totalMeters / 1000).toFixed(2)} км`;
+                }
+
+                let timeStr = '';
+                if (minutes > 0) {
+                    timeStr = `~${minutes} мин ${seconds} сек`;
+                } else {
+                    timeStr = `~${seconds} сек`;
+                }
+                
+                rulerInfo.innerText = `Расстояние: ${distanceStr} | Время езды: ${timeStr}`;
+            } else {
+                rulerInfo.innerText = `Поставьте еще точки для замера`;
+            }
+        }
+
+        function clearRuler() {
+            rulerPoints.forEach(p => map.removeLayer(p));
+            rulerPoints = [];
+            rulerLines.setLatLngs([]);
+        }
+    </script>
+</body>
+</html>
