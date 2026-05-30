@@ -140,11 +140,18 @@
             font-family: monospace;
         }
 
-        .layer-selector {
+        /* Контейнер управления слоями и 3D кнопками */
+        .map-controls-group {
             position: absolute;
             bottom: 20px;
             left: 20px;
             z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .layer-selector, .threed-selector {
             width: 60px;
             height: 60px;
             border-radius: 8px;
@@ -155,13 +162,14 @@
             background-size: cover;
             background-position: center;
             transition: transform 0.2s;
+            position: relative;
         }
 
-        .layer-selector:hover {
+        .layer-selector:hover, .threed-selector:hover {
             transform: scale(1.05);
         }
 
-        .layer-selector .label {
+        .layer-selector .label, .threed-selector .label {
             position: absolute;
             bottom: 0;
             left: 0;
@@ -171,6 +179,24 @@
             font-size: 10px;
             text-align: center;
             padding: 2px 0;
+        }
+
+        .threed-selector .beta-tag {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            background: #d93025;
+            color: white;
+            font-size: 8px;
+            font-weight: bold;
+            padding: 1px 4px;
+            border-radius: 4px;
+            text-transform: uppercase;
+        }
+
+        .threed-selector.active {
+            border-color: #1a73e8;
+            box-shadow: 0 0 8px rgba(26, 115, 232, 0.6);
         }
 
         .ruler-info {
@@ -265,6 +291,18 @@
             background-color: white !important;
             color: #3c4043 !important;
         }
+
+        /* Окно 3D холста */
+        #three-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 950;
+            display: none;
+            background-color: #0a0a1a;
+        }
     </style>
 </head>
 <body>
@@ -292,15 +330,27 @@
         <div class="search-results" id="searchResults"></div>
     </div>
 
-    <div class="layer-selector" id="layerBtn" style="background-image: url('2.png');">
-        <div class="label" id="layerLabel">Схема</div>
+    <div class="map-controls-group">
+        <div class="threed-selector" id="threeDBtn" style="background-color: #1a1a2e; background-image: radial-gradient(#334 10%, transparent 20%);">
+            <div class="beta-tag">beta</div>
+            <div class="label">3D графа</div>
+        </div>
+
+        <div class="layer-selector" id="layerBtn" style="background-image: url('2.png');">
+            <div class="label" id="layerLabel">Схема</div>
+        </div>
     </div>
 
     <div class="ruler-info" id="rulerInfo">Расстояние: 0 м | Время езды: ~0 сек</div>
 
+    <div id="three-container"></div>
     <div id="map"></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    
     <script>
         const width = 4096; 
         const height = 4096;
@@ -655,6 +705,169 @@
             rulerPoints.forEach(p => map.removeLayer(p));
             rulerPoints = [];
             rulerLines.setLatLngs([]);
+        }
+
+        /* -----------------------------------------------------------
+           ЛОГИКА ДЛЯ 3D РЕЖИМА С РАБОТОЙ ТЕНЕЙ И НОВЫМ УПРАВЛЕНИЕМ
+        ----------------------------------------------------------- */
+        let threeInitialized = false;
+        let is3DActive = false;
+        
+        const threeContainer = document.getElementById('three-container');
+        const threeDBtn = document.getElementById('threeDBtn');
+
+        let scene3D, camera3D, renderer3D, controls3D, model3D;
+
+        threeDBtn.addEventListener('click', () => {
+            is3DActive = !is3DActive;
+            
+            if (is3DActive) {
+                threeDBtn.classList.add('active');
+                threeContainer.style.display = 'block';
+                document.getElementById('map').style.visibility = 'hidden';
+                
+                if (!threeInitialized) {
+                    initThreeJS();
+                    threeInitialized = true;
+                }
+                animateThreeJS();
+            } else {
+                threeDBtn.classList.remove('active');
+                threeContainer.style.display = 'none';
+                document.getElementById('map').style.visibility = 'visible';
+            }
+        });
+
+        function initThreeJS() {
+            scene3D = new THREE.Scene();
+            scene3D.background = new THREE.Color(0x0e1118);
+
+            camera3D = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 1, 60000);
+            camera3D.position.set(0, 1500, 2500);
+
+            renderer3D = new THREE.WebGLRenderer({ antialias: true });
+            renderer3D.setSize(window.innerWidth, window.innerHeight);
+            renderer3D.setPixelRatio(window.devicePixelRatio);
+            
+            /* Мягкие, сглаженные тени (PCFSoft) */
+            renderer3D.shadowMap.enabled = true;
+            renderer3D.shadowMap.type = THREE.PCFSoftShadowMap;
+            
+            /* Фикс цветового тона во избежание белизны (пересвета) */
+            renderer3D.outputEncoding = THREE.sRGBEncoding;
+            renderer3D.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer3D.toneMappingExposure = 1.0;
+
+            threeContainer.appendChild(renderer3D.domElement);
+
+            /* Настройка управления под твои требования:
+               ЛКМ — вращение (ROTATE)
+               ПКМ — панорамирование/перемещение (PAN)
+               Колесико — приближение (ZOOM) */
+            controls3D = new THREE.OrbitControls(camera3D, renderer3D.domElement);
+            controls3D.enableDamping = true;
+            controls3D.dampingFactor = 0.05;
+            controls3D.screenSpacePanning = true; 
+            controls3D.maxPolarAngle = Math.PI / 2.05; 
+
+            controls3D.mouseButtons = {
+                LEFT: THREE.MOUSE.ROTATE,
+                MIDDLE: THREE.MOUSE.DOLLY,
+                RIGHT: THREE.MOUSE.PAN
+            };
+
+            /* ПРИГЛУШЕННЫЙ СВЕТ (Чтобы убрать пересвет и проявить тени) */
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene3D.add(ambientLight);
+
+            /* Основное солнце с генерацией теней */
+            const sunLight = new THREE.DirectionalLight(0xfff8e7, 0.8);
+            sunLight.position.set(4000, 8000, 4000);
+            sunLight.castShadow = true;
+
+            /* Настройка детализации и области карты теней под огромные размеры карты */
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 0.5;
+            sunLight.shadow.camera.far = 25000;
+
+            const d = 5000;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+
+            scene3D.add(sunLight);
+
+            /* Дополнительный слабый заполняющий свет сзади */
+            const fillLight = new THREE.DirectionalLight(0x8cb0ff, 0.2);
+            fillLight.position.set(-4000, 3000, -4000);
+            scene3D.add(fillLight);
+
+            /* Загрузчик .gltf */
+            const gltfLoader = new THREE.GLTFLoader();
+            gltfLoader.load(
+                'scene.gltf',
+                function (gltf) {
+                    model3D = gltf.scene;
+                    
+                    /* Включаем прием и отбрасывание теней для каждого полигона модели */
+                    model3D.traverse(function (node) {
+                        if (node.isMesh) {
+                            node.castShadow = true;
+                            node.receiveShadow = true;
+                            
+                            /* Защита от перекрученной яркости в текстурах материала */
+                            if (node.material) {
+                                node.material.roughness = Math.max(node.material.roughness, 0.6);
+                                if (node.material.map) node.material.map.encoding = THREE.sRGBEncoding;
+                            }
+                        }
+                    });
+
+                    scene3D.add(model3D);
+
+                    /* Центрирование камеры по размерам загруженного рельефа */
+                    const box = new THREE.Box3().setFromObject(model3D);
+                    const center = box.getCenter(new THREE.Vector3());
+                    const size = box.getSize(new THREE.Vector3());
+
+                    const maxDim = Math.max(size.x, size.y, size.z);
+                    const fov = camera3D.fov * (Math.PI / 180);
+                    let cameraZ = Math.abs(maxDim / 4 * Math.tan(fov * 2)) * 2.5;
+
+                    camera3D.position.set(center.x, center.y + (maxDim * 0.7), center.z + cameraZ);
+                    camera3D.lookAt(center);
+                    
+                    controls3D.target.copy(center);
+                    controls3D.update();
+                },
+                function (xhr) {
+                    console.log((xhr.loaded / xhr.total * 100) + '% загружено 3D');
+                },
+                function (error) {
+                    console.error('Ошибка импорта scene.gltf:', error);
+                }
+            );
+
+            window.addEventListener('resize', () => {
+                if (is3DActive) {
+                    camera3D.aspect = window.innerWidth / window.innerHeight;
+                    camera3D.updateProjectionMatrix();
+                    renderer3D.setSize(window.innerWidth, window.innerHeight);
+                }
+            });
+        }
+
+        function animateThreeJS() {
+            if (!is3DActive) return;
+            requestAnimationFrame(animateThreeJS);
+            
+            if (controls3D) controls3D.update();
+            if (renderer3D && scene3D && camera3D) {
+                renderer3D.render(scene3D, camera3D);
+            }
         }
     </script>
 </body>
